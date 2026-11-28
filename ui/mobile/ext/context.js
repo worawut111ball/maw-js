@@ -208,17 +208,7 @@
     catch (e) { if (!cache && bg.isConnected) sheet.querySelector(".cx-body").innerHTML = `<div class="cx-none">โหลดไม่ได้: ${esc(e.message)}</div>`; }
   }
 
-  const homeButton = () => {
-    const slot = document.getElementById("ext-home");
-    if (!slot || slot.querySelector(".cx-home")) return;
-    const b = document.createElement("button");
-    b.className = "cx-home";
-    b.innerHTML = `<b>⚙ Plugin · MCP · Hooks</b><span>${cache ? `${(cache.claude?.plugins || []).length} plugin · ${(cache.claude?.mcp || []).length + (cache.codex?.mcp || []).length} MCP` : "ดูการตั้งค่า"}</span>`;
-    b.onclick = openSettings;
-    slot.appendChild(b);
-  };
-  mawExt.openSettings = openSettings;   // ⌘K · ปุ่มในแผ่น "+" ของห้อง
+  // the "⚙ Plugin · MCP · Hooks" sheet opens from the ตั้งค่า page (ext/settings.js · 28 พ.ย. 69) — no longer a home button
+  mawExt.openMcp = mawExt.openSettings = openSettings;   // ตั้งค่า · ⌘K
   mawExt.keys.push({ label: "⚙ MCP", cls: "cx-key", onClick: () => openSettings() });
-  mawExt.onHome.push(homeButton);
-  homeButton(); // home may already be on screen before this deferred script ran
 })();

@@ -1,0 +1,69 @@
+// Phone UI pack "settings" (28 พ.ย. 69) — เมนู "ตั้งค่า" รวมของหลังบ้านไว้หน้าเดียว (พี่ Ball สั่ง: อะไรที่เป็นหลังบ้านไปไว้ใน setting ทั้งหมด)
+// · ปรับจูน AI: สวิตช์ของที่จูนเพื่อประหยัดโทเคน → GET/POST /mobile/settings/tuning (src/mobile/features/tuning.ts)
+// · หลังบ้าน: หน้าของแพ็กอื่นที่อยู่ใน BACKEND ถูกซ่อนจากหน้าแรก (tile:false) แล้วเปิดจากที่นี่แทน + แผ่น Plugin · MCP · Hooks (ext/context.js)
+// ย้ายหน้าไหนกลับหน้าแรก = เอา key ออกจาก BACKEND
+(() => {
+  if (!window.mawExt) return;
+  const BACKEND = ["knowledge", "autostart", "vault"];
+  const css = `.st-wrap { padding: 4px 12px 24px; display: grid; gap: 14px; }
+  .st-sec h3 { margin: 4px 2px 8px; font: 600 12px var(--font); color: var(--dim); letter-spacing: .04em; }
+  .st-card { border: 1px solid var(--line); background: var(--card); border-radius: 14px; overflow: hidden; }
+  .st-row { display: flex; gap: 10px; align-items: center; padding: 12px; border-top: 1px solid var(--line); }
+  .st-row:first-child { border-top: 0; } .st-row .tx { flex: 1; min-width: 0; } .st-row b { display: block; font-size: 14px; }
+  .st-row small { display: block; margin-top: 2px; color: var(--dim); font-size: 12px; line-height: 1.45; }
+  .st-row select { height: 30px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: inherit; font: 12px var(--font); }
+  .st-sw { flex: none; width: 46px; height: 28px; border-radius: 99px; border: 0; background: var(--line); position: relative; transition: background .15s; }
+  .st-sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: left .15s; }
+  .st-sw.on { background: #22c55e; } .st-sw.on::after { left: 21px; } .st-sw:disabled { opacity: .5; }
+  button.st-row { width: 100%; text-align: left; background: none; color: inherit; border-left: 0; border-right: 0; border-bottom: 0; font: inherit; }
+  .st-ic { flex: none; width: 30px; text-align: center; font-size: 18px; } .st-go { color: var(--dim); }
+  .st-foot { color: var(--dim); font-size: 11.5px; padding: 0 2px; }`;
+  if (!document.getElementById("st-style")) { const s = document.createElement("style"); s.id = "st-style"; s.textContent = css; document.head.appendChild(s); }
+
+  const fmt = (key, v) => key === "compact" ? `${Math.round(v / 1000)}k` : key === "autoSwitch" ? `${v}%` : String(v);
+  let items = null;
+  async function drawTuning(card) {
+    try { items = (await api("/settings/tuning")).items; } catch (e) { card.innerHTML = `<div class="st-row"><div class="tx"><small>โหลดไม่ได้: ${esc(e.message)} (maw ต้องรีสตาร์ทหลังอัปเดต)</small></div></div>`; return; }
+    card.innerHTML = items.map(it => `<div class="st-row" data-k="${esc(it.key)}"><div class="tx"><b>${esc(it.title)}</b><small>${esc(it.note)}</small></div>
+      ${it.options ? `<select ${it.on ? "" : "disabled"}>${it.options.map(o => `<option value="${esc(o)}" ${String(o) === String(it.value) ? "selected" : ""}>${esc(fmt(it.key, o))}</option>`).join("")}</select>` : ""}
+      <button class="st-sw ${it.on ? "on" : ""}" aria-label="${esc(it.title)}"></button></div>`).join("");
+    card.querySelectorAll(".st-row").forEach(row => {
+      const key = row.dataset.k, sw = row.querySelector(".st-sw"), sel = row.querySelector("select");
+      const save = async (on, value) => {
+        sw.disabled = true;
+        try { items = (await api("/settings/tuning", { method: "POST", body: JSON.stringify({ key, on, value }) })).items; toast("บันทึกแล้ว · มีผลกับห้องที่เปิดใหม่/รีสตาร์ท"); }
+        catch (e) { toast(e.message); }
+        drawTuning(card);
+      };
+      sw.onclick = () => save(!sw.classList.contains("on"), sel?.value);
+      if (sel) sel.onchange = () => save(true, sel.value);
+    });
+  }
+  function backendRows() {
+    const rows = BACKEND.map(k => mawExt.pages.find(p => p.key === k)).filter(Boolean).map(pg => {
+      let sm = {}; try { sm = pg.summary?.() || {}; } catch {}
+      return `<button class="st-row" data-page="${esc(pg.key)}"><span class="st-ic">${esc(pg.icon || "•")}</span><span class="tx"><b>${esc(pg.title)}</b><small>${esc(sm.text || "")}</small></span><span class="st-go">›</span></button>`;
+    });
+    if (mawExt.openMcp) rows.push(`<button class="st-row" data-mcp><span class="st-ic">🔌</span><span class="tx"><b>Plugin · MCP · Hooks</b><small>เปิด/ปิด MCP · เพิ่ม/ลบ</small></span><span class="st-go">›</span></button>`);
+    return rows.join("");
+  }
+
+  mawExt.pages.push({
+    key: "settings", icon: "⚙", title: "ตั้งค่า",
+    summary() { return { text: "ปรับจูน AI · หลังบ้าน" }; },
+    mount(el) {
+      el.innerHTML = `<div class="st-wrap"><div class="st-sec"><h3>ปรับจูน AI (ประหยัดโทเคน)</h3><div class="st-card" id="st-tune"><div class="st-row"><small>กำลังโหลด…</small></div></div></div>
+        <div class="st-sec"><h3>หลังบ้าน</h3><div class="st-card" id="st-back">${backendRows()}</div></div>
+        <div class="st-foot">สวิตช์แก้ไฟล์ตั้งค่าในเครื่อง (สำรองไฟล์เดิมวันละครั้ง) · มีผลกับห้อง Claude ที่เปิดใหม่หรือรีสตาร์ท</div></div>`;
+      drawTuning(el.querySelector("#st-tune"));
+      el.querySelector("#st-back").onclick = e => {
+        const b = e.target.closest("[data-page],[data-mcp]"); if (!b) return;
+        if (b.dataset.mcp !== undefined) return mawExt.openMcp();
+        history.pushState({ v: "pg" }, ""); renderPage(b.dataset.page);
+      };
+    },
+  });
+  // backend pages leave the home grid (packs load deferred → hide once all have registered)
+  const hide = () => { for (const pg of mawExt.pages) if (BACKEND.includes(pg.key)) pg.tile = false; mawExt.refreshTiles?.(); };
+  hide(); window.addEventListener("load", hide);
+})();

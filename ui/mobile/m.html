@@ -40,6 +40,9 @@
   .chd-t #room-status { display: inline-flex; gap: 4px; align-items: center; vertical-align: middle; }
   /* สถานะเครื่องบนหัวจอคลีน: เหลือแค่ไอคอนแมว (แตะแล้วเปิดแผงเหมือนเดิม) */
   header.chd .rc { padding: 0 6px; min-width: 0; } header.chd .rc > :not(.cat-box):not(.rc-trav) { display: none; }
+  /* หัวจอห้องแน่นเกิน (28 พ.ย. 69): เวลาถอยหลัง 🧳 เหลือแค่ไอคอน (แตะแมวดูเวลา) · ป้ายบัญชีย้ายไปแถว context */
+  header.chd .rc-trav .trav-cd { display: none; }
+  .roominfo .acc-pill { order: -1; height: 22px; font-size: 11px; padding: 0 8px; }
   .cbd { position: absolute; top: 3px; right: 2px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 99px; background: #22d3ee; color: #031016; font: 800 10.5px/17px var(--font); font-style: normal; text-align: center; }
   /* หน้าหลักแบบคลีน (แบบ A, 23 พ.ย. 69): หัวจอแถวเดียว · ค้นหา + ＋ · ทางลัดไอคอนแถวเดียว · "กำลังทำ" · รายการโปรเจคแบน */
   #app:has(> .uiclean) .homehead { border-bottom: 0; }
@@ -3406,6 +3409,8 @@ start();
 <script src="/m-ext/switch-agent.js" defer></script>
 <script src="/m-ext/threads.js" defer></script>
 <script src="/m-ext/account.js" defer></script>
+<script src="/m-ext/knowledge.js" defer></script>
+<script src="/m-ext/settings.js" defer></script>
 
 </body>
 </html>

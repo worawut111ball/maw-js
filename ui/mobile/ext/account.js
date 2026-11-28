@@ -26,7 +26,7 @@
   mawExt.onRoom.push(async ({ w, room }) => {
     if (!room || !["claude", "codex"].includes(room.agent) || String(w.id).startsWith("herdr:")) return;
     let info; try { info = await api(`/rooms/${enc(w.id)}/${enc(room.id)}/account`); } catch { return; }
-    const slot = document.getElementById("ext-room-actions"); if (!slot || !info.route || state.room !== room.id) return;
+    const slot = document.getElementById("ext-room-top") || document.getElementById("ext-room-actions"); if (!slot || !info.route || state.room !== room.id) return;
     slot.querySelector(".acc-pill")?.remove();
     const b = document.createElement("button");
     b.className = `acc-pill ${info.route} ${info.pending ? "pending" : ""}`;
