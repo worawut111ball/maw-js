@@ -571,6 +571,7 @@
   .upimg { cursor: zoom-in; display: block; max-width: 220px; max-height: 260px; border-radius: 10px; margin-top: 6px; border: 1px solid #ffffff33; }
   .upfile { display: inline-block; margin-top: 6px; padding: 4px 8px; border-radius: 8px; background: #ffffff22; color: #fff; font-size: 13px; }
   .sys { text-align: center; color: var(--dim); font-size: 12px; margin: 12px 0; }
+  .sys.err { color: var(--danger); white-space: pre-line; border: 1px solid var(--danger); border-radius: 10px; padding: 8px 10px; }
   .older { display: block; margin: 6px auto 10px; padding: 8px 14px; border-radius: 999px; background: var(--card2); color: var(--dim); font-size: 13px; }
   .newpill { position: absolute; left: 50%; transform: translateX(-50%); bottom: 8px; background: var(--accent); color: #031022; font-weight: 700; padding: 6px 14px; border-radius: 999px; font-size: 13px; box-shadow: 0 4px 14px #0008; }
   .screenwrap { position: relative; flex: 1; display: flex; min-height: 0; }
@@ -1713,7 +1714,7 @@ function renderItem(m) {
     return `<div class="msg me ${m.queued ? "queued" : ""} ${m.canceled ? "canceled" : ""}" data-mi="${m.i}"><div class="who">${m.canceled ? "✕ ยกเลิกแล้ว · ลบจากคอม ไม่ได้ส่ง" : m.queued ? "⏳ รอส่ง · Claude จะอ่านเมื่อทำงานรอบนี้เสร็จ" : "คุณ"} · ${hhmm(m.ts)}</div><div class="bubble">${pics ? `<div class="pics">${pics}</div>` : ""}${body}${long ? `<br><a class="more" data-x="u${m.i}">${state.open.has("u" + m.i) ? "ย่อ" : "ดูทั้งหมด"}</a>` : ""}</div></div>`;
   }
   if (m.role === "assistant") return `<div class="msg ai ${esc(agentKind())}" data-mi="${m.i}"><div class="who">${esc(agentName()).replace(/^(\S+)\s/, '<span class="gl">$1</span> ')} · ${hhmm(m.ts)}</div><div class="bubble">${md(m.text)}</div>${uiClean() ? `<div class="macts"><button data-cpy aria-label="คัดลอกข้อความ">${SVG.copy}</button></div>` : ""}</div>`;
-  if (m.role === "system") return `<div class="sys">${esc(m.text)} · ${hhmm(m.ts)}</div>`;
+  if (m.role === "system") return `<div class="sys${m.error ? " err" : ""}">${esc(m.text)} · ${hhmm(m.ts)}</div>`;
   const t = m.tool, agent = m.role === "agent";
   const st = t.bg === "running" ? `<span class="bgrun">กำลังทำงานเบื้องหลัง</span>` : t.output == null ? "⏳" : t.error ? "✗" : "✓";
   return `<details class="tool ${toolClass(t.name)} ${agent ? "agent" : ""} ${t.error ? "err" : ""}" data-i="${m.i}" ${state.open.has(m.i) ? "open" : ""}>

@@ -26,6 +26,14 @@ describe("Herdr native history identity and filesystem guards", () => {
       expect(result.items.map(i => i.role)).toEqual(["user", "assistant"]);
     }
   });
+  test("a Codex turn that failed with 429 shows an error line instead of nothing", async () => {
+    const h = setup();
+    appendFileSync(h.files.codex, JSON.stringify({ type: "event_msg", timestamp: "2026-11-30T09:49:27.502Z", payload: { type: "task_complete", last_agent_message: null,
+      error: { message: "exceeded retry limit, last status: 429 Too Many Requests", codex_error_info: { response_too_many_failed_attempts: { http_status_code: 429 } } } } }) + "\n");
+    const result = await h.resolver.read(ref("codex")); if (result.kind !== "messages") throw new Error("expected native history");
+    expect(result.items.at(-1)).toMatchObject({ role: "system", error: true });
+    expect(result.items.at(-1)?.text).toContain("429 Too Many Requests");
+  });
   test("missing or unsupported reference remains unavailable rather than guessed from cwd", async () => {
     const h = setup();
     for (const r of [null, { ...ref("codex"), source: "untrusted-source" }, { ...ref("codex"), value: "../../secret" }])

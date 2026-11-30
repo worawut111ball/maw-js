@@ -4,6 +4,7 @@ import { homedir } from 'os';
 import { join, isAbsolute, relative, basename } from 'path';
 import { randomUUID, createHash } from 'crypto';
 import { hash } from './inventory';
+import { codexTurnError } from '../codex-error';
 import type { ConversationRef, HistoryOptions, HistoryQuery, HistoryItem, HistoryResult } from './types';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const inside=(root:string,file:string)=>{const p=relative(root,file);return p!==''&&!p.startsWith('..')&&!isAbsolute(p);};
@@ -32,6 +33,7 @@ function parseHistory(agent:string,rows:any[],prune=true):HistoryItem[]{
     if(agent==='claude'&&e.isCompactSummary){push({role:'system',text:'🗜 บีบบทสนทนาแล้ว',ts});continue;}
     if(agent==='claude'&&e.isMeta)continue;
     if(agent==='codex'&&e.type==='event_msg'&&p?.type==='turn_aborted'){push({role:'system',text:'⏹ หยุดงานกลางคัน',ts});continue;}
+    if(agent==='codex'&&e.type==='event_msg'){const err=codexTurnError(p);if(err)push({role:'system',text:err,ts,error:true});continue;}
     if(agent==='codex'&&e.type!=='response_item')continue;
     const role=agent==='claude'?e.type:p?.role;
     const content=typeof p?.content==='string'?[{type:'text',text:p.content}]:Array.isArray(p?.content)?p.content:[];
@@ -69,7 +71,8 @@ function structure(e:any):any {
   return {type:e.type,uuid:e.uuid,parentUuid:e.parentUuid,logicalParentUuid:e.logicalParentUuid,sessionId:e.sessionId,
     isSidechain:e.isSidechain,isMeta:e.isMeta,isCompactSummary:e.isCompactSummary,operation:e.operation,content:masked(e.content),
     message:e.message?{content:blocks(e.message.content)}:undefined,
-    payload:e.payload?{id:e.payload.id,type:e.payload.type,role:e.payload.role,content:blocks(e.payload.content),name:e.payload.name==='Agent'||e.payload.name==='Task'?e.payload.name:'Tool',call_id:e.payload.call_id,arguments:masked(e.payload.arguments),input:masked(e.payload.input),output:masked(typeof e.payload.output==='string'?e.payload.output:JSON.stringify(e.payload.output??'')),rollback:e.type==='event_msg'&&e.payload.type==='thread_rolled_back'?hash(e):undefined}:undefined};
+    payload:e.payload?{id:e.payload.id,type:e.payload.type,role:e.payload.role,content:blocks(e.payload.content),name:e.payload.name==='Agent'||e.payload.name==='Task'?e.payload.name:'Tool',call_id:e.payload.call_id,arguments:masked(e.payload.arguments),input:masked(e.payload.input),output:masked(typeof e.payload.output==='string'?e.payload.output:JSON.stringify(e.payload.output??'')),rollback:e.type==='event_msg'&&e.payload.type==='thread_rolled_back'?hash(e):undefined,
+      error:e.type==='event_msg'&&e.payload.error?{message:masked(typeof e.payload.error==='string'?e.payload.error:e.payload.error.message),codex_error_info:e.payload.error.codex_error_info}:undefined}:undefined};
 }
 type Range={offset:number;length:number};
 type Index={signature:string;fileKey:string;size:number;mtime:number;epoch:string;rows:any[];ranges:Range[];metadataBytes:number;

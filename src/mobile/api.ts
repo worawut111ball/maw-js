@@ -15,6 +15,7 @@ import { createContinuityWriteGuard, createContinuityWriteAttempt, continuityWri
  */
 import { Elysia, t } from "elysia";
 import webpush from "web-push";
+import { codexTurnError } from "./codex-error";
 import { mountFeatures, type FeatureIO } from "./features";
 import type { ContinuityFeatureOptions } from "./features/continuity";
 import {mergeOwnedInventory} from './continuity/protocol/inventory';
@@ -790,7 +791,7 @@ export function roomChannel(ws: string, room: string): ReplyChannel | null {
 // Transcripts are huge (100 MB+), so each file is parsed once and then only the appended bytes.
 
 export interface ChatTool { name: string; summary: string; input: string; output: string | null; error: boolean; bg?: "running" | "done" }
-export interface ChatItem { i: number; role: "user" | "assistant" | "tool" | "agent" | "system"; ts: string | null; text?: string; tool?: ChatTool; images?: string[]; queued?: boolean; canceled?: boolean }
+export interface ChatItem { i: number; role: "user" | "assistant" | "tool" | "agent" | "system"; ts: string | null; text?: string; tool?: ChatTool; images?: string[]; queued?: boolean; canceled?: boolean; error?: boolean }
 
 const IMG_EXT: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp" };
 /** Pasted images live base64-encoded inside transcripts; write each once to disk and hand the phone a URL. */
@@ -1118,6 +1119,11 @@ export function parseCodexLines(st: ParseState, lines: string[]): void {
     const p = e.payload ?? {}, ts = e.timestamp ?? null;
     if (e.type === "event_msg" && p.type === "turn_aborted") { push({ role: "system", ts, text: "⏹ หยุดงานกลางคัน" }); continue; }
     // Codex auto-compact: the model first writes a context summary as an ordinary assistant message ("## Active task …"),
+    if (e.type === "event_msg") {
+      const err = codexTurnError(p);
+      if (err) push({ role: "system", ts, text: err, error: true });
+      continue;
+    }
     // then a `compacted` record whose message embeds that same summary. It is the model's note to itself, not a reply →
     // turn that bubble into one small system line (matched by text, so a real answer is never hidden).
     if (e.type === "compacted") {

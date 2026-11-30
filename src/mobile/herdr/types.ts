@@ -19,7 +19,7 @@ export interface DispatchRequest {
 export type DeliveryState = 'dispatching'|'acknowledged'|'definitely-rejected'|'uncertain'|'unknown';
 export interface DeliveryResult { id:string; state:DeliveryState; ok:boolean; code?:string; generation?:string; parentId?:string }
 export interface HistoryQuery { before?:string|number; limit?:string|number; epoch?:string }
-export interface HistoryItem { i:number; role:'user'|'assistant'|'tool'|'agent'|'system'; text?:string; ts?:string|null; images?:string[]; queued?:boolean; tool?:{name:string;summary:string;input:string;output:string|null;error:boolean} }
+export interface HistoryItem { i:number; role:'user'|'assistant'|'tool'|'agent'|'system'; text?:string; ts?:string|null; images?:string[]; queued?:boolean; error?:boolean; tool?:{name:string;summary:string;input:string;output:string|null;error:boolean} }
 export type HistoryResult = {ok:true;kind:'messages';epoch:string;total:number;start:number;items:HistoryItem[];conversation:string} | {ok:true;kind:'none';available:false;reason:string};
 export interface Dialog { kind?:string; sig?:string; question?:string; options?:{n:number;label:string;free?:boolean;sel?:boolean;[key:string]:unknown}[]; tab?:number|null; [key:string]:unknown }
 export interface DialogResult { ok:true; prompt:Dialog|null; generation:string; dialogToken?:string }

@@ -227,6 +227,24 @@ describe("codex chat", () => {
     ]);
     expect(items[1].tool).toMatchObject({ name: "Bash", output: "2 fail", error: true });
   });
+
+  test("a failed turn (429 after retries) shows as an error line — not a silent chat", () => {
+    const dir = mkdtempSync(join(tmpdir(), "codex-err-"));
+    const f = join(dir, "rollout-x.jsonl");
+    const msg = "exceeded retry limit, last status: 429 Too Many Requests, request id: abc";
+    const rows = [
+      { type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "เช็ค wifi" }] } },
+      { type: "event_msg", payload: { type: "task_complete", last_agent_message: null,
+        error: { message: msg, codex_error_info: { response_too_many_failed_attempts: { http_status_code: 429 } } } } },
+      { type: "event_msg", payload: { type: "task_complete", last_agent_message: "ok" } },
+    ];
+    writeFileSync(f, rows.map(r => JSON.stringify(r)).join("\n") + "\n");
+    const items = codexTranscript(f);
+    expect(items.map(x => x.role)).toEqual(["user", "system"]);
+    expect(items[1]).toMatchObject({ error: true });
+    expect(items[1].text).toContain(msg);
+    expect(items[1].text).toContain("(429)");
+  });
 });
 
 test("sub-agent rollouts are told apart from the main thread", () => {
