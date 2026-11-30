@@ -12,14 +12,14 @@ worktreesApi.get("/worktrees", async ({ set }) => {
 });
 
 worktreesApi.post("/worktrees/cleanup", async ({ body, set}) => {
-  const { path } = body;
+  const { path, force } = body;
   if (!path) { set.status = 400; return { error: "path required" }; }
   try {
-    const log = await cleanupWorktree(path);
+    const log = await cleanupWorktree(path, { force });
     return { ok: true, log };
   } catch (e: any) {
     set.status = 500; return { error: e.message };
   }
 }, {
-  body: t.Object({ path: t.String() }),
+  body: t.Object({ path: t.String(), force: t.Optional(t.Boolean()) }),
 });

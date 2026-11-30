@@ -9,8 +9,10 @@ import { resolveWorktreeTarget } from "../matcher/resolve-target";
 /**
  * Clean up a single worktree by path.
  * Kills tmux window, removes worktree, prunes, deletes branch.
+ * A worktree with uncommitted changes is left untouched unless `force` is set
+ * (ported from upstream #2724/#2726 — cleanup used to force-remove silently).
  */
-export async function cleanupWorktree(wtPath: string): Promise<string[]> {
+export async function cleanupWorktree(wtPath: string, opts: { force?: boolean } = {}): Promise<string[]> {
   const reposRoot = join(getGhqRoot(), "github.com");
   const fleetDir = FLEET_DIR;
   const log: string[] = [];
@@ -29,6 +31,16 @@ export async function cleanupWorktree(wtPath: string): Promise<string[]> {
   const org = parentParts.join("/");
   const mainPath = join(reposRoot, org, mainRepoName);
   const repo = `${org}/${dirName}`;
+
+  // 0. Refuse to touch a dirty worktree (before killing its window) unless forced
+  if (!opts.force) {
+    let dirty = "";
+    try { dirty = (await hostExec(`git -C '${wtPath}' status --porcelain`)).trim(); } catch { /* expected: worktree may be corrupt — fall through to removal */ }
+    if (dirty) {
+      log.push(`✗ ${dirName} has uncommitted changes — not removed (rerun cleanup with force to delete it)`);
+      return log;
+    }
+  }
 
   // 1. Find and kill tmux window
   const sessions = await listSessions();
