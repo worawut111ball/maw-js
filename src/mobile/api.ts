@@ -14,9 +14,10 @@ import { createContinuityWriteGuard, createContinuityWriteAttempt, continuityWri
  * Plan: ~/oracle/ψ/incubate/Soul-Brews-Studio/maw-js/PLAN-maw-mobile.md
  */
 import { Elysia, t } from "elysia";
-import webpush from "web-push";
 import { codexTurnError } from "./codex-error";
 import { mountFeatures, type FeatureIO } from "./features";
+import { VIDEO_EXT, videoFrames } from "./video-frames";
+import webpush from "web-push";
 import type { ContinuityFeatureOptions } from "./features/continuity";
 import {mergeOwnedInventory} from './continuity/protocol/inventory';
 import { herdrRuntime, HerdrError, type HerdrChannel, type HerdrRuntime } from "./herdr/runtime";
@@ -1286,6 +1287,8 @@ const UPLOAD_MAX = 25 * 1024 * 1024;
 /** Audio (voice notes / meeting recordings to transcribe) may be long — 1 h of phone m4a ≈ 60 MB. */
 const UPLOAD_MAX_AUDIO = 200 * 1024 * 1024;
 const AUDIO_EXT = /\.(webm|m4a|mp3|ogg|oga|opus|wav|aac)$/i;
+/** Phone videos run ~1–2 MB/s — a minute or two of footage; Bun's own body cap is raised to match in core/server.ts. */
+const UPLOAD_MAX_VIDEO = 200 * 1024 * 1024;
 const MIME: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", heic: "image/heic",
   mp4: "video/mp4", mov: "video/quicktime", webm: "audio/webm", m4a: "audio/mp4", mp3: "audio/mpeg", ogg: "audio/ogg", oga: "audio/ogg", opus: "audio/ogg", wav: "audio/wav", aac: "audio/aac",
   pdf: "application/pdf", txt: "text/plain; charset=utf-8", md: "text/plain; charset=utf-8", csv: "text/csv; charset=utf-8", json: "application/json" };
@@ -2129,10 +2132,11 @@ export function createMobileApi(cfg: MobileConfig = loadMobileConfig(), options:
     .post("/upload", async ({ request, query, set }) => {
       const buf = new Uint8Array(await request.arrayBuffer());
       if (!buf.length) { set.status = 400; return { ok: false, error: "empty file" }; }
-      const audio = AUDIO_EXT.test(String(query.name ?? ""));
-      if (buf.length > (audio ? UPLOAD_MAX_AUDIO : UPLOAD_MAX)) { set.status = 413; return { ok: false, error: audio ? "ไฟล์เสียงใหญ่เกิน 200 MB" : "ไฟล์ใหญ่เกิน 25 MB" }; }
+      const audio = AUDIO_EXT.test(String(query.name ?? "")), video = VIDEO_EXT.test(String(query.name ?? ""));
+      if (buf.length > (audio ? UPLOAD_MAX_AUDIO : video ? UPLOAD_MAX_VIDEO : UPLOAD_MAX)) { set.status = 413; return { ok: false, error: audio ? "ไฟล์เสียงใหญ่เกิน 200 MB" : video ? "วิดีโอใหญ่เกิน 200 MB" : "ไฟล์ใหญ่เกิน 25 MB" }; }
       const path = saveUpload(String(query.name ?? "file"), buf);
-      return { ok: true, path, url: "/mobile/uploads/" + path.slice(UPLOAD_DIR.length + 1) };
+      const stills = video ? await videoFrames(path) : null;
+      return { ok: true, path, url: "/mobile/uploads/" + path.slice(UPLOAD_DIR.length + 1), ...(stills ? { frames: stills.frames, every: stills.every } : {}) };
     }, { parse: "none" })
     .get("/img/:file", ({ params, set }) => {
       if (!/^[0-9a-f]{20}\.(png|jpg|gif|webp)$/.test(params.file)) { set.status = 400; return "bad path"; }

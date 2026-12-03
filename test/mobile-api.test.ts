@@ -276,6 +276,18 @@ describe("uploads", () => {
     require("fs").unlinkSync(j.path);
     expect((await req("/mobile/uploads/2026-01-01/..%2Fx", { headers: { authorization: `Bearer ${cfg.token}` } })).status).toBe(400);
   });
+  test.skipIf(!Bun.which("ffmpeg"))("a video upload also returns stills the AI can read, each downloadable", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "upv-")), src = join(dir, "v.mp4");
+    Bun.spawnSync([Bun.which("ffmpeg")!, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=2:duration=5", "-pix_fmt", "yuv420p", src]);
+    const up = await req("/mobile/upload?name=VID_1.mp4", { method: "POST", headers: { authorization: `Bearer ${cfg.token}` }, body: require("fs").readFileSync(src) });
+    const j = await up.json();
+    try {
+      expect(j).toMatchObject({ ok: true, every: 2 });
+      expect(j.frames.map((f: string) => f.split("-").pop())).toEqual(["t000s.jpg", "t002s.jpg", "t004s.jpg"]);
+      const still = await req("/mobile/uploads/" + j.frames[0].split("/uploads/")[1], { headers: { authorization: `Bearer ${cfg.token}` } });
+      expect(still.headers.get("content-type")).toBe("image/jpeg");
+    } finally { for (const f of [j.path, ...(j.frames ?? [])]) require("fs").rmSync(f, { force: true }); }
+  }, 30_000);
 });
 
 describe("explorer", () => {

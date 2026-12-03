@@ -28,3 +28,4 @@ Host ที่ตรวจ config/authority แล้วส่ง `{mobile:{cont
 |---|---|---|
 | 9 พ.ย. 69 | Codex root | บันทึก production one-way implementation สำหรับ review ก่อนเปิดใช้ |
 | 23 พ.ย. 69 | ไอ้แดง (Claude Code) · พี่ Ball สั่ง | `server.ts` ใส่ ETag (`hono/etag`) ให้ไฟล์แอปมือถือ `/m.html` `/sw.js` `/manifest.json` `/m-ext/*` → ไฟล์ไม่เปลี่ยนตอบ 304 ไม่มีเนื้อหา (ประหยัดเน็ตตอนเปิดแอป) |
+| 1 ธ.ค. 69 | ไอ้แดง (Claude Code) · พี่ Ball สั่ง | `server.ts` ตั้ง `maxRequestBodySize` 210 MB (ค่าเดิมของ Bun 128 MB) ทั้ง HTTP และ TLS — วิดีโอจากมือถือ (`/mobile/upload` รับถึง 200 MB) ไม่โดน Bun ตัดก่อนถึงโค้ดจนมือถือขึ้นแค่ "อัปโหลดไม่ได้" |

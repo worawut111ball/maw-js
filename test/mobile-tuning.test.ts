@@ -40,6 +40,20 @@ describe("tuning switches", () => {
     g = JSON.parse(readFileSync(p.claude, "utf8")).hooks.SessionEnd;
     expect(g.filter((x: any) => x.hooks[0].command.includes("knowledge-index")).length).toBe(1);
   });
+  test("rrr-before-compact hook on adds one auto group · off removes it and keeps others", () => {
+    const { p } = paths();
+    expect(item(p, "rrrCompact").on).toBe(false);
+    setTuning("rrrCompact", true, null, p); setTuning("rrrCompact", true, null, p);
+    let s = JSON.parse(readFileSync(p.claude, "utf8"));
+    expect(s.hooks.PreCompact).toEqual([{ matcher: "auto", hooks: [{ type: "command", command: '"$HOME/oracle/bin/rrr-precompact.sh"', timeout: 10 }] }]);
+    expect(item(p, "rrrCompact").on).toBe(true);
+    s.hooks.PreCompact.unshift({ matcher: "manual", hooks: [{ type: "command", command: "echo other" }] });
+    writeFileSync(p.claude, JSON.stringify(s));
+    setTuning("rrrCompact", false, null, p);
+    s = JSON.parse(readFileSync(p.claude, "utf8"));
+    expect(s.hooks.PreCompact).toEqual([{ matcher: "manual", hooks: [{ type: "command", command: "echo other" }] }]);
+    expect(s.hooks.SessionEnd.length).toBe(2);
+  });
   test("caveman off → defaultMode off · on with level", () => {
     const { p } = paths();
     setTuning("caveman", false, null, p);

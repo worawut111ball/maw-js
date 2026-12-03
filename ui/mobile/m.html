@@ -2019,7 +2019,9 @@ async function runSend(p) {
     const paths = isHerdr(p.ws) && p.paths?.length ? [...p.paths] : [];
     for (const [k, f] of (paths.length ? [] : p.files).entries()) {
       p.note = p.files.length > 1 ? `อัปโหลด ${k + 1}/${p.files.length}` : "อัปโหลดไฟล์"; paintPending();
-      const up = await shrinkImage(f);
+      const up = await shrinkImage(f), cap = uploadCap(up);
+      if (up.size > cap.max) throw new Error(`${cap.kind} ${fmtSize(up.size)} — เกินที่ส่งได้ ${fmtSize(cap.max)}`);
+      if (cap.kind === "วิดีโอ") { p.note += " · แตกภาพจากวิดีโอให้ AI ดู"; paintPending(); }
       let r;
       try {
         r = await fetch(`/mobile/upload?name=${encodeURIComponent(up.name)}`, { method: "POST", body: up, signal: AbortSignal.timeout(300_000), headers: { authorization: "Bearer " + (store.get("maw-mobile-token") || "") } });
@@ -2027,7 +2029,7 @@ async function runSend(p) {
       } catch (e) { if (net.isNetErr(e) && !(await net.probe())) { net.down(); throw net.error(); } throw e; }
       net.up();
       const j = await r.json().catch(() => ({})); if (!j.ok) throw new Error(j.error || "อัปโหลดไม่ได้");
-      paths.push(j.path);
+      paths.push(j.path, ...(j.frames || []));
     }
     p.note = "";
     const text = (p.text ? p.text + (paths.length ? "\n\n" : "") : "") + paths.map(x => `[แนบไฟล์] ${x}`).join("\n");
@@ -2227,6 +2229,13 @@ function showNewPill(scr) {
 // Phone photos are 2–5 MB; shrink before upload (long side ≤ 1920 px, JPEG 0.82 — text in the photo stays readable).
 // GIFs and small images go as-is; if shrinking doesn't help, the original is sent.
 async function shrinkImage(f, max = 1920, q = 0.82) {
+// Same caps as POST /mobile/upload — say so before sending 100 MB over 4G, not after.
+function uploadCap(f) {
+  const n = f.name || "";
+  if (/\.(mp4|mov|m4v|3gp|mkv)$/i.test(n)) return { kind: "วิดีโอ", max: 200 * 1024 * 1024 };
+  if (/\.(webm|m4a|mp3|ogg|oga|opus|wav|aac)$/i.test(n)) return { kind: "ไฟล์เสียง", max: 200 * 1024 * 1024 };
+  return { kind: "ไฟล์", max: 25 * 1024 * 1024 };
+}
   if (!/^image\/(jpeg|png|webp|heic|heif)$/.test(f.type) || f.size < 400 * 1024) return f;
   try {
     const bmp = await createImageBitmap(f, { imageOrientation: "from-image" });

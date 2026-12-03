@@ -4,6 +4,7 @@
 // แก้ไฟล์ตั้งค่าของ Claude Code / caveman / maw ตรงๆ (สำรองก่อนเขียนครั้งแรกของวัน · มีผลกับห้องที่เปิด/รีสตาร์ทหลังจากนี้):
 //   compact   ~/.claude/settings.json env.CLAUDE_CODE_AUTO_COMPACT_WINDOW (ย่อห้องเมื่อ context ถึง N โทเคน)
 //   index     ~/.claude/settings.json hooks.SessionEnd → knowledge-index.py (สร้างสารบัญ ψ ใหม่ทุกครั้งที่ปิด session)
+//   rrrCompact ~/.claude/settings.json hooks.PreCompact(auto) → rrr-precompact.sh (เขียน /rrr --light ก่อนย่อห้องอัตโนมัติ · 3 ธ.ค. 69)
 //   caveman   ~/.config/caveman/config.json defaultMode (ย่อคำตอบ · off | lite | full | ultra)
 //   autoSwitch ~/.maw/account-auto.json (สลับห้อง Mind ไปบัญชีหลักเองเมื่อโควตาถึง N% — ดู account.ts)
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
@@ -19,6 +20,7 @@ export const PATHS: TuningPaths = {
   auto: join(HOME, ".maw", "account-auto.json"),
 };
 const INDEX_CMD = 'python3 "$HOME/oracle/bin/knowledge-index.py" >/dev/null 2>&1 || true';
+const RRR_CMD = '"$HOME/oracle/bin/rrr-precompact.sh"';
 const MODES = ["off", "lite", "full", "ultra"];
 
 const readJson = (f: string) => { try { return JSON.parse(readFileSync(f, "utf8")); } catch { return null; } };
@@ -28,6 +30,8 @@ function writeJson(f: string, data: any) {
   if (existsSync(f) && !existsSync(bak)) copyFileSync(f, bak);
   writeFileSync(f, JSON.stringify(data, null, 2) + "\n");
 }
+const isRrr = (g: any) => (g.hooks ?? []).some((h: any) => String(h.command).includes("rrr-precompact.sh"));
+const hasRrrHook = (s: any) => (s?.hooks?.PreCompact ?? []).some(isRrr);
 const hasIndexHook = (s: any) => (s?.hooks?.SessionEnd ?? []).some((g: any) => (g.hooks ?? []).some((h: any) => String(h.command).includes("knowledge-index.py")));
 
 export function readTuning(p: TuningPaths = PATHS) {
@@ -38,6 +42,8 @@ export function readTuning(p: TuningPaths = PATHS) {
   return [
     { key: "compact", title: "ย่อห้องอัตโนมัติ", on: win > 0, value: win || 400000, options: [200000, 300000, 400000, 600000],
       note: "Claude ย่อแชทเองเมื่อ context ถึงค่านี้ (แทนรอถึง 1M) · ห้องใหม่/รีสตาร์ทได้ผล" },
+    { key: "rrrCompact", title: "เขียน retro ก่อนย่อห้อง", on: hasRrrHook(s),
+      note: "ก่อนย่ออัตโนมัติ สำเนาห้องเขียน /rrr --light ลง ψ เบื้องหลัง (ห้องจริงไม่ต้องรอ) · ใช้โทเคนเท่า context ห้องต่อครั้ง · ห้องใหม่/รีสตาร์ทได้ผล" },
     { key: "caveman", title: "ตอบสั้น (caveman)", on: mode !== "off", value: mode === "off" ? "full" : mode, options: MODES.slice(1),
       note: "ย่อคำตอบของ Claude ลดโทเคนขาออกที่ Mind นับ · Codex ไม่เกี่ยว" },
     { key: "index", title: "สร้างสารบัญความรู้อัตโนมัติ", on: hasIndexHook(s),
@@ -59,6 +65,13 @@ export function setTuning(key: string, on: boolean, value: any, p: TuningPaths =
     const groups = (s.hooks.SessionEnd ?? []).filter((g: any) => !(g.hooks ?? []).some((h: any) => String(h.command).includes("knowledge-index.py")));
     if (on) groups.push({ hooks: [{ type: "command", command: INDEX_CMD, timeout: 20, async: true }] });
     s.hooks.SessionEnd = groups; writeJson(p.claude, s); return { ok: true };
+  }
+  if (key === "rrrCompact") {
+    const s = readJson(p.claude) ?? {}; s.hooks = s.hooks ?? {};
+    const groups = (s.hooks.PreCompact ?? []).filter((g: any) => !isRrr(g));
+    if (on) groups.push({ matcher: "auto", hooks: [{ type: "command", command: RRR_CMD, timeout: 10 }] });
+    if (groups.length) s.hooks.PreCompact = groups; else delete s.hooks.PreCompact;
+    writeJson(p.claude, s); return { ok: true };
   }
   if (key === "caveman") {
     const c = readJson(p.caveman) ?? {};

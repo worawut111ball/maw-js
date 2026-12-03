@@ -259,7 +259,9 @@ export async function startServer(port = +(process.env.MAW_PORT || loadConfig().
     console.warn(`[startup] peer dedup scan skipped: ${e?.message || e}`);
   }
 
-  const server = Bun.serve({ port, hostname, idleTimeout: 120, fetch: fetchHandler, websocket: wsHandler }); // slow phone uploads (4G) took > 10 s, the default
+  // slow phone uploads (4G) took > 10 s, the default idle timeout · body cap above Bun's 128 MB default for phone videos (mobile/upload allows 200 MB)
+  const maxRequestBodySize = 210 * 1024 * 1024;
+  const server = Bun.serve({ port, hostname, idleTimeout: 120, maxRequestBodySize, fetch: fetchHandler, websocket: wsHandler });
   setBunServer(server);
   const bindNote = reason ? ` (${reason})` : "";
   console.log(`maw ${VERSION} serve → ${HTTP_URL} (${WS_URL}) [${hostname}]${bindNote}`);
@@ -269,7 +271,7 @@ export async function startServer(port = +(process.env.MAW_PORT || loadConfig().
   if (tlsCfg?.cert && tlsCfg?.key && existsSync(tlsCfg.cert) && existsSync(tlsCfg.key)) {
     const tlsPort = port + 1;
     const tls = { cert: readFileSync(tlsCfg.cert), key: readFileSync(tlsCfg.key) };
-    Bun.serve({ port: tlsPort, hostname, tls, idleTimeout: 120, fetch: fetchHandler, websocket: wsHandler });
+    Bun.serve({ port: tlsPort, hostname, tls, idleTimeout: 120, maxRequestBodySize, fetch: fetchHandler, websocket: wsHandler });
     console.log(`maw serve → https://localhost:${tlsPort} (wss://localhost:${tlsPort}/ws) [TLS]`);
   }
 
