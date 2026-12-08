@@ -2,8 +2,13 @@
 // · ปรับจูน AI: สวิตช์ของที่จูนเพื่อประหยัดโทเคน → GET/POST /mobile/settings/tuning (src/mobile/features/tuning.ts)
 // · หลังบ้าน: หน้าของแพ็กอื่นที่อยู่ใน BACKEND ถูกซ่อนจากหน้าแรก (tile:false) แล้วเปิดจากที่นี่แทน + แผ่น Plugin · MCP · Hooks (ext/context.js)
 // ย้ายหน้าไหนกลับหน้าแรก = เอา key ออกจาก BACKEND
+// · ขนาดตัวอักษร (8 ธ.ค. 69): ตัวหนังสือเป็น px ตายตัว ~170 จุด → ย่อ/ขยายทั้งหน้าด้วย CSS zoom · จำแยกต่อเครื่อง (localStorage)
 (() => {
   if (!window.mawExt) return;
+  const SCALES = [80, 90, 100, 110, 120];
+  const getScale = () => { try { const v = +localStorage.getItem("maw-text-scale"); return SCALES.includes(v) ? v : 100; } catch { return 100; } };
+  const applyScale = v => { document.documentElement.style.zoom = v === 100 ? "" : String(v / 100); };
+  applyScale(getScale());
   const BACKEND = ["knowledge", "autostart", "vault"];
   const css = `.st-wrap { padding: 4px 12px 24px; display: grid; gap: 14px; }
   .st-sec h3 { margin: 4px 2px 8px; font: 600 12px var(--font); color: var(--dim); letter-spacing: .04em; }
@@ -17,7 +22,11 @@
   .st-sw.on { background: #22c55e; } .st-sw.on::after { left: 21px; } .st-sw:disabled { opacity: .5; }
   button.st-row { width: 100%; text-align: left; background: none; color: inherit; border-left: 0; border-right: 0; border-bottom: 0; font: inherit; }
   .st-ic { flex: none; width: 30px; text-align: center; font-size: 18px; } .st-go { color: var(--dim); }
-  .st-foot { color: var(--dim); font-size: 11.5px; padding: 0 2px; }`;
+  .st-foot { color: var(--dim); font-size: 11.5px; padding: 0 2px; }
+  .st-row.wrap { flex-wrap: wrap; } .st-row.wrap .tx { flex-basis: 100%; }
+  .st-seg { flex: 1; display: flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+  .st-seg button { border: 0; border-left: 1px solid var(--line); background: none; color: inherit; font: 12px var(--font); padding: 7px 0; flex: 1; }
+  .st-seg button:first-child { border-left: 0; } .st-seg button.on { background: #22c55e; color: #fff; font-weight: 600; }`;
   if (!document.getElementById("st-style")) { const s = document.createElement("style"); s.id = "st-style"; s.textContent = css; document.head.appendChild(s); }
 
   const fmt = (key, v) => key === "compact" ? `${Math.round(v / 1000)}k` : key === "autoSwitch" ? `${v}%` : String(v);
@@ -52,9 +61,16 @@
     key: "settings", icon: "⚙", title: "ตั้งค่า",
     summary() { return { text: "ปรับจูน AI · หลังบ้าน" }; },
     mount(el) {
-      el.innerHTML = `<div class="st-wrap"><div class="st-sec"><h3>ปรับจูน AI (ประหยัดโทเคน)</h3><div class="st-card" id="st-tune"><div class="st-row"><small>กำลังโหลด…</small></div></div></div>
+      const seg = () => SCALES.map(v => `<button data-scale="${v}" class="${v === getScale() ? "on" : ""}">${v}%</button>`).join("");
+      el.innerHTML = `<div class="st-wrap"><div class="st-sec"><h3>หน้าจอ</h3><div class="st-card"><div class="st-row wrap"><div class="tx"><b>ขนาดตัวอักษร</b><small>ทั้งหน้า · จำแยกเครื่องนี้</small></div><div class="st-seg" id="st-scale">${seg()}</div></div></div></div>
+        <div class="st-sec"><h3>ปรับจูน AI (ประหยัดโทเคน)</h3><div class="st-card" id="st-tune"><div class="st-row"><small>กำลังโหลด…</small></div></div></div>
         <div class="st-sec"><h3>หลังบ้าน</h3><div class="st-card" id="st-back">${backendRows()}</div></div>
         <div class="st-foot">สวิตช์แก้ไฟล์ตั้งค่าในเครื่อง (สำรองไฟล์เดิมวันละครั้ง) · มีผลกับห้อง Claude ที่เปิดใหม่หรือรีสตาร์ท</div></div>`;
+      el.querySelector("#st-scale").onclick = e => {
+        const v = +e.target.closest("[data-scale]")?.dataset.scale; if (!v) return;
+        try { localStorage.setItem("maw-text-scale", String(v)); } catch {}
+        applyScale(v); e.currentTarget.innerHTML = seg();
+      };
       drawTuning(el.querySelector("#st-tune"));
       el.querySelector("#st-back").onclick = e => {
         const b = e.target.closest("[data-page],[data-mcp]"); if (!b) return;
