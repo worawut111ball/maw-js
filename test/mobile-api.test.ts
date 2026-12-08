@@ -106,6 +106,13 @@ describe("rooms", () => {
     expect(rooms.get("live")!.channel).toEqual({ kind: "tmux", pane: "%3", label: "t1" });
   });
 
+  test("skips Claude's pre-warmed background spare (kind bg · status shell) that holds no chat", () => {
+    const dir = mkdtempSync(join(tmpdir(), "rooms-"));
+    writeFileSync(join(dir, `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: "spare", kind: "bg", status: "shell", tmux: "t1:@0.%3" }));
+    writeFileSync(join(dir, `${process.ppid}.json`), JSON.stringify({ pid: process.ppid, sessionId: "real", kind: "interactive", status: "idle", tmux: "t1:@0.%3" }));
+    expect([...readLiveRooms(dir).keys()]).toEqual(["real"]);
+  });
+
   test("one chat open twice (tmux room + `claude --resume` elsewhere) → the tmux copy wins in either file order", () => {
     for (const tmuxPid of [process.pid, process.ppid]) {
       const other = tmuxPid === process.pid ? process.ppid : process.pid;

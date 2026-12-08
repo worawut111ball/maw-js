@@ -161,6 +161,9 @@ export function readLiveRooms(dir = SESSIONS_DIR): Map<string, LiveRoom> {
       const pid = +d.pid;
       if (!d.sessionId || !pid || !alive(pid)) continue;
       let channel: ReplyChannel | null = tmuxChannel(d.tmux);
+      // Claude's background daemon keeps a pre-warmed spare (kind "bg", status "shell") that inherits the room's env but
+      // holds no chat yet — taking it as the room's session showed an empty chat
+      if (d.kind === "bg" && d.status === "shell") continue;
       if (!channel) {
         const env = envOf(pid);
         if (env.SUPERSET_WORKSPACE_ID && env.SUPERSET_TERMINAL_ID) {
