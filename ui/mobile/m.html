@@ -1054,6 +1054,22 @@ function wireCleanHeader(p, w, room) {
 }
 // ── ⌘K ค้นทุกอย่าง: ห้อง · โปรเจค · หน้า · คำสั่ง (ในเครื่อง ทันที) + ข้อความในทุกห้อง (GET /search) ──
 function putInBox(text) { const m = document.getElementById("msg"); if (!m) return toast("เปิดห้องก่อน"); m.value = text; m.focus(); m.setSelectionRange(text.length, text.length); m.oninput?.(); }
+// Esc = cancel, like Claude Code: sends still queued on this device (no link / stale) come back into the box and never go out
+// — a message the agent already got but hasn't answered comes back by itself: Esc makes the TUI restore it and the box mirrors that draft
+function pullQueued() {
+  const box = document.getElementById("msg"), mine = pendingSends.filter(p => !isContinuityPending(p) && p.ws === state.ws && p.room === state.room && ["waiting", "stale"].includes(p.state));
+  if (!box || !mine.length) return 0;
+  box.value = [...mine.map(p => p.text), box.value].filter(Boolean).join("\n"); state.files = [...mine.flatMap(p => p.files), ...state.files];
+  mine.forEach(p => dropPending(p, true)); paintPending();
+  box.dispatchEvent(new Event("maw-redraw-att")); box.oninput?.(); box.focus();
+  return mine.length;
+}
+function escToast(n) { toast(n ? `ยกเลิกแล้ว · ดึง ${n} ข้อความที่ยังไม่ส่งกลับมาแก้` : "ยกเลิกแล้ว — ข้อความที่ agent ยังไม่ตอบจะกลับมาในช่องพิมพ์"); }
+function roomBusy() { return renderProject.room?.status === "working" || pendingSends.some(p => !isContinuityPending(p) && p.ws === state.ws && p.room === state.room && ["waiting", "stale", "sending"].includes(p.state)); }
+async function escCancel() {
+  const n = pullQueued(); if (state.justSent) state.justSent.done = true;
+  await roomKey("esc"); escToast(n);
+}
 function paletteCmds() {
   const inRoom = !!document.getElementById("msg");
   return [
@@ -1119,7 +1135,7 @@ async function jumpToMessage(i) {
 function showKeys() {
   const mac = /Mac|iPhone|iPad/.test(navigator.platform), M = mac ? "⌘" : "Ctrl", A = mac ? "⌥" : "Alt";
   const rows = [[`${M} K`, "ค้นทุกอย่าง: ห้อง · โปรเจค · หน้า · คำสั่ง · ข้อความในทุกห้อง"], [`${M} /`, "ปุ่มลัดทั้งหมด (หน้านี้)"], [`${A} ↑ / ${A} ↓`, "ห้องก่อนหน้า / ถัดไป ในโปรเจคเดียวกัน"],
-    ["↑ (ช่องพิมพ์ว่าง)", "เอาข้อความที่ส่งล่าสุดกลับมาแก้"], ["Esc Esc", "หยุด agent (ส่ง Esc ให้ห้อง)"], [`${A} C`, "คัดลอกคำตอบล่าสุดของ agent"],
+    ["↑ (ช่องพิมพ์ว่าง)", "เอาข้อความที่ส่งล่าสุดกลับมาแก้"], ["Esc", "ยกเลิกแบบ Claude Code: หยุด agent · ข้อความที่ยังไม่ตอบ/ค้างส่ง กลับมาในช่องพิมพ์ (ห้องว่าง = กด 2 ครั้ง)"], [`${A} C`, "คัดลอกคำตอบล่าสุดของ agent"],
     [`${M} V (ไม่ได้อยู่ในช่องพิมพ์)`, "ข้อความที่ลากเลือก / คลิปบอร์ด → ลงช่องพิมพ์"], ["Enter / Shift Enter", "ส่ง / ขึ้นบรรทัดใหม่"]];
   const bg = document.createElement("div"); bg.className = "sheet-bg";
   bg.innerHTML = `<div class="sheet"><h2 style="margin:0 0 12px">ปุ่มลัด</h2><div class="keys-t">${rows.map(([k, d]) => `<kbd>${esc(k)}</kbd><span>${esc(d)}</span>`).join("")}</div><button class="ghost" style="margin-top:14px;width:100%">ปิด</button></div>`;
@@ -1147,9 +1163,10 @@ document.addEventListener("keydown", e => {
     e.preventDefault(); navigator.clipboard?.writeText(b.innerText).then(() => toast("คัดลอกคำตอบล่าสุดแล้ว"), () => toast("คัดลอกไม่ได้"));
     return;
   }
-  if (e.key === "Escape" && !typing && state.room) {
-    if (Date.now() - (document._escAt || 0) < 900) { document._escAt = 0; roomKey("esc").then(() => toast("ส่ง Esc ให้ห้องแล้ว (หยุด agent)"), err => toast(err.message)); }
-    else { document._escAt = Date.now(); toast("กด Esc อีกครั้งเพื่อหยุด agent"); }
+  // Esc = cancel like Claude Code: one press while the agent works or a send is queued · idle room needs a second press (no stray Esc)
+  if (e.key === "Escape" && state.room && (!typing || (a?.id === "msg" && !a.value))) {
+    if (roomBusy() || Date.now() - (document._escAt || 0) < 900) { e.preventDefault(); document._escAt = 0; escCancel().catch(err => toast(err.message)); }
+    else { document._escAt = Date.now(); toast("ห้องว่างอยู่ — กด Esc อีกครั้งเพื่อส่ง Esc ให้ห้อง"); }
   }
 });
 function goRoom(name, ws, room) {
@@ -1359,7 +1376,7 @@ function renderProject() {
       <div class="roominfo"><div class="ctxrow" id="ctx" hidden></div><div id="ext-room-top"></div></div>
       <div class="screenwrap"><div class="screen ${state.mode}" id="screen">${room.status === "asleep" ? `<div class="wake"><b>ห้องนี้ยังไม่ได้เปิดหลังรีสตาร์ท Mac</b>Superset จำแท็บนี้ไว้ แต่ยังไม่ได้เริ่ม — กดเปิดแล้ว Claude / Codex ในแท็บนี้จะคุยต่อจากเดิม<button id="wake">เปิดห้องนี้</button></div>` : (state.mode === "chat" && chatHtmlCache.get(chatBinding(w.id, room.id))) || "กำลังโหลด…"}</div></div>
       ${canType ? `
-      <div class="keys"><button class="key sk" id="skbtn">/ สกิล</button>${mawExt.keys.map((k, i) => !k.show || k.show({ w, room }) ? `<button class="key ${esc(k.cls || "")}" data-xk="${i}">${esc(String(k.label).replace(/^[^\p{L}\p{N}\/]+/u, ""))}</button>` : "").join("")}${[["enter", "⏎"], ["1", "1"], ["2", "2"], ["3", "3"], ["esc", "Esc"], ["up", "↑"], ["down", "↓"], ["tab", "Tab"], ["ctrlc", "Ctrl+C"]]
+      <div class="keys"><button class="key sk" id="skbtn">/ สกิล</button>${mawExt.keys.map((k, i) => !k.show || k.show({ w, room }) ? `<button class="key ${esc(k.cls || "")}" data-xk="${i}">${esc(String(k.label).replace(/^[^\p{L}\p{N}\/]+/u, ""))}</button>` : "").join("")}${[["enter", "⏎"], ["1", "1"], ["2", "2"], ["3", "3"], ["esc", "■ ยกเลิก"], ["up", "↑"], ["down", "↓"], ["tab", "Tab"], ["ctrlc", "Ctrl+C"]]
         .map(([k, l]) => `<button class="key ${k === "ctrlc" ? "warn" : ""}" data-k="${k}">${l}</button>`).join("")}</div>
       <div class="spin" id="spin" hidden><span class="gl"></span><span class="vb"></span><span class="dt"></span></div>
       <div class="cprog" id="cprog" hidden></div>
@@ -1601,8 +1618,9 @@ function renderProject() {
     $app.querySelectorAll("[data-k]").forEach(b => b.onclick = async () => {
       if (isHerdr(w.id) && (b.dataset.k === "ctrlc" ? !roomBinding(w.id, room.id)?.capabilities?.stop : !roomBinding(w.id, room.id)?.capabilities?.keys)) return;
       if (b.dataset.k === "ctrlc" && !b.dataset.armed) { b.dataset.armed = 1; b.textContent = "แตะอีกครั้ง"; setTimeout(() => { delete b.dataset.armed; b.textContent = "Ctrl+C"; }, 2500); return; }
+      const pulled = b.dataset.k === "esc" ? pullQueued() : 0;   // Esc = cancel (Claude Code): queued sends come back to the box first
       if (state.justSent) state.justSent.done = true;
-      try { if (isHerdr(w.id)) await herdrKey(w.id, room.id, b.dataset.k); else await api(`/rooms/${encodeURIComponent(w.id)}/${encodeURIComponent(room.id)}/send`, { method: "POST", body: JSON.stringify({ key: b.dataset.k }) }); setTimeout(loadScreen, 300); }
+      try { if (isHerdr(w.id)) await herdrKey(w.id, room.id, b.dataset.k); else await api(`/rooms/${encodeURIComponent(w.id)}/${encodeURIComponent(room.id)}/send`, { method: "POST", body: JSON.stringify({ key: b.dataset.k }) }); if (b.dataset.k === "esc") escToast(pulled); setTimeout(loadScreen, 300); }
       catch (e) { toast("ส่งปุ่มไม่ได้: " + e.message); }
     });
   }
