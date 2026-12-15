@@ -120,6 +120,7 @@ Read-only current/progress/events/exact operation/turn receipt แยกจา�
 | 30 ต.ค. 69 | ไอ้แดง (Claude Code) | เพิ่ม pack docs (เมนูเอกสาร ISO) · ห้อง Superset "ยังไม่เปิด" + wake · autostart เหลือ shell เมื่อ agent ปิด |
 | 8 พ.ย. 69 | Codex ทีม1 | เพิ่ม awaited composer gate, durable held intent และเอกสารขอบเขตที่ยังไม่เปิด production |
 | 22 พ.ย. 69 | ไอ้แดง (Claude Code) · พี่ Ball สั่ง | Mind Mail: ปุ่ม "📤 ส่งให้ห้อง agent ทำ" + ห้องแนะนำ (`ext/mind-route.js` ใหม่ · `ext/mind.js` · close รับ `note`) |
+| 15 ธ.ค. 69 | ไอ้แดง (Claude Code) | autostart: โฟลเดอร์ที่มีประวัติ Claude ใช้ `claude --continue` อย่างเดียว ตัด `|| claude` — หลังรีบูต trust prompt ของ ~ ตอบ "No, exit" แล้วเปิดแชทใหม่ทับ ห้อง team2 ดูเหมือนข้อมูลหาย (`features/autostart.ts::claudeHasHistory`) |
 
 
 ## Herdr chat stability — 8 พ.ย. 69

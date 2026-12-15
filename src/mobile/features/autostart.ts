@@ -29,16 +29,24 @@ export function load(file = FILE, allow = allowedDir): AutoRoom[] {
 }
 function save(list: AutoRoom[], file = FILE) { writeFileSync(file, JSON.stringify(list, null, 2), { mode: 0o600 }); }
 
+/** Claude keeps each folder's chats in ~/.claude/projects/<folder with every non-alphanumeric char as "-">/*.jsonl */
+export function claudeHasHistory(dir: string, home = homedir()): boolean {
+  try { return readdirSync(join(home, ".claude", "projects", dir.replace(/[^a-zA-Z0-9]/g, "-"))).some(f => f.endsWith(".jsonl")); } catch { return false; }
+}
+
 /** Shell command tmux runs in the new session: continue the last chat in that folder, else start fresh.
  *  When the agent quits (e.g. "No, exit" on the trust prompt Claude shows for ~ on every start) the room drops to a
- *  login shell instead of closing — the tmux session, and the room on the phone, stay. */
-export function commandFor(r: AutoRoom, bin: (a: "claude" | "codex") => string = agentBin): string | null {
+ *  login shell instead of closing — the tmux session, and the room on the phone, stay.
+ *  Claude: a folder with history gets `--continue` only, never `|| claude` — a failed or refused --continue
+ *  (trust prompt answered "No, exit" after a reboot, 15 Dec 69) used to open a blank chat and hide the old one. */
+export function commandFor(r: AutoRoom, bin: (a: "claude" | "codex") => string = agentBin, hasHistory: (dir: string) => boolean = claudeHasHistory): string | null {
   if (r.agent === "shell") return null;
-  const keep = `; echo "[agent ended — type claude / codex to start again]"; exec "\${SHELL:-/bin/zsh}" -l`;
+  const keep = (hint: string) => `; echo "[agent ended — ${hint}]"; exec "\${SHELL:-/bin/zsh}" -l`;
   const q = (s: string) => s.includes("/") ? `'${s.replace(/'/g, `'\\''`)}'` : s;   // shim path (through Mind) or plain name
-  if (r.agent === "codex") { const c = q(bin("codex")); return `${c} resume --last || ${c}${keep}`; }
+  if (r.agent === "codex") { const c = q(bin("codex")); return `${c} resume --last || ${c}${keep("type claude / codex to start again")}`; }
   const f = r.skipPermissions ? " --dangerously-skip-permissions" : "", c = q(bin("claude"));
-  return `${c} --continue${f} || ${c}${f}${keep}`;
+  if (hasHistory(r.dir)) return `${c} --continue${f}${keep(`type claude --continue${f} to get the last chat back`)}`;
+  return `${c}${f}${keep("type claude / codex to start again")}`;
 }
 
 type Tmux = (args: string[]) => string;
