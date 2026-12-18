@@ -322,6 +322,7 @@
   .cprog .hint { color: var(--dim); font-size: 11px; margin-top: 3px; }
   .spin { display: flex; align-items: baseline; gap: 8px; margin: 6px 14px 0; font: 600 14px var(--mono); flex: none; white-space: nowrap; overflow: hidden; }
   .spin .gl { color: #d97757; width: 1em; text-align: center; display: inline-block; contain: layout paint; }
+  .spin.err { white-space: normal; } .spin.err .vb { background: none; color: #f87171; -webkit-background-clip: border-box; background-clip: border-box; } .spin.err .gl { color: #f87171; }   /* API error ขณะ Claude ลองใหม่ */
   .spin .vb { background: linear-gradient(90deg, #d97757, #f472b6, #c084fc, #f472b6, #d97757); background-size: 100% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;  }
   .spin .dt { color: var(--dim); font-weight: 400; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; }
   @keyframes shimmer { from { background-position: 0% 0; } to { background-position: 300% 0; } }
@@ -2337,6 +2338,7 @@ async function loadSuggestion() {
     if (spin) {
       if (r.spinner) {
         spin.hidden = false; spin.querySelector(".vb").textContent = r.spinner.verb; spin.querySelector(".dt").textContent = r.spinner.detail ? `(${r.spinner.detail})` : "";
+        spin.classList.toggle("err", !!r.spinner.error);   // "Can't reach the API server…" while Claude retries
         if (!spin._iv) { const G = "·✢✳✶✻✽✻✶✳✢"; let k = 0; spin._iv = setInterval(() => { if (!spin.isConnected) return clearInterval(spin._iv); if (!document.hidden) spin.querySelector(".gl").textContent = G[k++ % G.length]; }, 200); }
       } else spin.hidden = true;
     }

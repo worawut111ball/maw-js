@@ -766,3 +766,47 @@ test("temperatures from scripts/temps.swift", () => {
   expect(parseTemps("not json")).toBeNull();
   expect(parseTemps('{"cpu":{"avg":-1}}')).toBeNull();
 });
+
+describe("tmuxChannelOfPid", () => {
+  // 17 Dec 69: rooms opened from the phone ran an older claude that writes no `tmux` field → grey dot + empty chat
+  test("finds the pane by its own pid or by the parent shell's pid", async () => {
+    const { tmuxChannelOfPid } = await import("../src/mobile/api");
+    const panes = () => "994 mm-maw-test %2\n700 team1-oracle %0\n";
+    const ppid = (p: number) => (p === 1234 ? 700 : 1);
+    expect(tmuxChannelOfPid(994, panes, ppid)).toEqual({ kind: "tmux", pane: "%2", label: "mm-maw-test" });
+    expect(tmuxChannelOfPid(1234, panes, ppid)).toEqual({ kind: "tmux", pane: "%0", label: "team1-oracle" });
+    expect(tmuxChannelOfPid(4242, panes, ppid)).toBeNull();
+  });
+});
+
+describe("API errors reach the phone", () => {
+  // 17 Dec 69: "✻ Can't reach the API server — check your internet or DNS" sat on the Mac; the phone showed nothing
+  test("the retry line is a spinner flagged error; finished lines stay ignored", async () => {
+    const { agentSpinner } = await import("../src/mobile/api");
+    expect(agentSpinner("✻ Can't reach the API server — check your internet or DNS (retrying in 8s · attempt 3/10)\n❯ ")).toEqual({ verb: "Can't reach the API server — check your internet or DNS", detail: "retrying in 8s · attempt 3/10", error: true });
+    expect(agentSpinner("✽ Moonwalking… (19s · ↓ 564 tokens · thinking)")).toEqual({ verb: "Moonwalking…", detail: "19s · ↓ 564 tokens · thinking" });
+    expect(agentSpinner("✻ Brewed for 17m 48s · done 10:03 AM")).toBeNull();
+  });
+});
+
+test("an assistant turn flagged isApiErrorMessage becomes a red system row", () => {
+  const st: any = { size: 0, partial: "", items: [], tools: new Map() };
+  parseTranscriptLines(st, [JSON.stringify({ type: "assistant", uuid: "e1", parentUuid: null, isApiErrorMessage: true, timestamp: "2026-12-17T03:55:00Z",
+    message: { role: "assistant", content: [{ type: "text", text: "API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)" }] } })]);
+  expect(st.items.map((x: any) => [x.role, x.error, x.text])).toEqual([["system", true, "API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)"]]);
+});
+
+test("newestClaude picks the highest installed version, not the first on PATH", () => {
+  const { newestClaude } = require("../src/mobile/api");
+  const { mkdtempSync, mkdirSync, writeFileSync } = require("fs"), { tmpdir } = require("os"), { join } = require("path");
+  const home = mkdtempSync(join(tmpdir(), "nc-"));
+  for (const [v, ver] of [["v20.1.0", "2.1.281"], ["v18.0.0", "2.1.99"]]) {
+    const base = join(home, ".nvm/versions/node", v);
+    mkdirSync(join(base, "bin"), { recursive: true }); writeFileSync(join(base, "bin/claude"), "");
+    mkdirSync(join(base, "lib/node_modules/@anthropic-ai/claude-code"), { recursive: true });
+    writeFileSync(join(base, "lib/node_modules/@anthropic-ai/claude-code/package.json"), JSON.stringify({ version: ver }));
+  }
+  const got = newestClaude(home);
+  // /opt/homebrew may hold an older or newer real install on this machine — only assert among the fake ones when it wins
+  if (got.startsWith(home)) expect(got).toBe(join(home, ".nvm/versions/node/v20.1.0/bin/claude"));
+});

@@ -64,14 +64,21 @@
   .perm-o.ask { gap: 5px; padding: 0 10px 6px; }
   .perm-o.ask button { min-height: 36px; padding: 7px 10px; border-radius: 10px; font: 600 13.5px/1.3 var(--font); gap: 8px; align-items: center; }
   .perm-o.ask button .n { width: 20px; height: 20px; font-size: 11px; border-radius: 6px; }
-  .perm-o.ask button .l { flex: 1; min-width: 0; display: flex; gap: 6px; align-items: baseline; overflow: hidden; }
-  .perm-o.ask button .l b { flex: none; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-  .perm-o.ask button .h { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; font-size: 12px; color: var(--dim); }
+  /* phone width: a grid item defaults to min-width:auto, so a one-line hint pushed every row past the screen edge (cut text + sideways scroll).
+     Pin the column to the card width and let label + hint wrap on their own lines — the hint is what you choose by. */
+  .perm-o.ask { grid-template-columns: minmax(0, 1fr); }
+  .perm.ask .perm-body { overflow-x: hidden; }
+  .perm-o.ask button { min-width: 0; align-items: flex-start; }
+  .perm-o.ask button .n { margin-top: 1px; }
+  .perm-o.ask button .l { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .perm-o.ask button .l b { font-weight: 600; overflow-wrap: anywhere; }
+  .perm-o.ask button .h { font-weight: 400; font-size: 12px; line-height: 1.35; color: var(--dim); overflow-wrap: anywhere; }
   .perm-o.ask button.sel { border-color: #a78bfa; background: #a78bfa1f; } .perm-o.ask button.sel .n { background: #a78bfa; color: #120a24; }
   .perm-o.ask button.side { min-height: 30px; padding: 4px 10px; font-weight: 500; font-size: 12.5px; color: var(--dim); background: transparent; }
   .perm-free { display: flex; gap: 6px; padding: 2px 10px 8px; }
   .perm-free textarea { flex: 1; min-height: 36px; height: 36px; max-height: 110px; resize: none; padding: 8px 10px; border-radius: 10px; border: 1px solid #a78bfa88; background: var(--bg); color: var(--text); font: 14px/1.3 var(--font); }
   .perm-free button { flex: none; padding: 0 12px; height: 36px; border-radius: 10px; border: 0; background: #a78bfa; color: #120a24; font: 700 13px var(--font); align-self: flex-end; }
+  .perm.sent .perm-body, .perm.sent .perm-free { opacity: .55; pointer-events: none; }
   .perm-more { margin: 0 10px 6px; } .perm-more summary { font-size: 11.5px; color: var(--dim); cursor: pointer; padding: 2px; }`;
   const style = document.createElement("style"); style.textContent = css; document.head.appendChild(style);
 
@@ -193,6 +200,7 @@
       await dialogPost(w, room, "/type", { n, text });
       toast(`ตอบแล้ว: ${text.slice(0, 40)}`);
       P.draft = null; P.freeOpen = "";
+      followUp(w, room, card);
       return true;
     } catch (e) { toast(e.message || "ส่งคำตอบไม่สำเร็จ"); return false; }
     finally { P.busy = false; card.querySelectorAll("button, textarea").forEach(b => b.disabled = false); setTimeout(() => { P.last = 0; check(w, room, true); }, 500); }
@@ -209,10 +217,21 @@
   async function pressMenu(w, room, key, card) {
     if (P.busy) return;
     P.busy = true; card.querySelectorAll("button").forEach(b => b.disabled = true);
-    try { await dialogPost(w, room, "/key", { key }); }
+    let sent = false;
+    try { await dialogPost(w, room, "/key", { key }); sent = true; }
     catch (e) { toast(e.message || "กดไม่สำเร็จ"); }
-    finally { P.busy = false; card.querySelectorAll("button").forEach(b => b.disabled = false); }
-    setTimeout(() => { P.last = 0; check(w, room, true); }, 350);   // the dialog redraws → show its new state
+    finally { P.busy = false; if (!sent) card.querySelectorAll("button").forEach(b => b.disabled = false); }
+    if (sent) followUp(w, room, card); else setTimeout(() => { P.last = 0; check(w, room, true); }, 350);
+  }
+  /** After a key lands, the Mac redraws a moment later and the server's screen copy lags (~1 s) — one re-read at
+   *  350 ms showed the OLD question for ~4 s (17 Dec: taps looked dead, a second tap fell into the next question).
+   *  Keep the card locked with "ส่งแล้ว…" and re-read a few times until the dialog changes; unlock if it never does. */
+  function followUp(w, room, card) {
+    card.classList.add("sent");
+    const f = card.querySelector(".perm-f") || card.appendChild(Object.assign(document.createElement("div"), { className: "perm-f" }));
+    f.textContent = "ส่งแล้ว · รอหน้าจอบน Mac อัปเดต…";
+    [600, 1300, 2200, 3500].forEach(ms => setTimeout(() => { if (card.isConnected) { P.last = 0; check(w, room, true, true); } }, ms));
+    setTimeout(() => { if (card.isConnected) { card.classList.remove("sent"); card.querySelectorAll("button, textarea").forEach(b => b.disabled = false); f.textContent = "หน้าถามยังเหมือนเดิม — ถ้าไม่ขยับ ลองกดอีกครั้ง"; } }, 4200);
   }
 
   async function answer(w, room, n, card) {
@@ -233,7 +252,8 @@
   }
 
   async function check(w, room, force) {
-    if (document.hidden || P.inflight || P.busy) return;
+    if (document.hidden || P.busy) return;
+    if (P.inflight) { if (force) setTimeout(() => check(w, room, true), 250); return; }
     const key = roomKeyOf(w, room);
     if (key !== P.key) { P.key = key; hide(); P.last = 0; }
     const gap = room.status === "working" && !P.prompt ? EVERY_WORKING : EVERY;
@@ -246,7 +266,8 @@
       const p = r.prompt;
       if (!p || (p.sig === P.hideSig && Date.now() < P.hideUntil)) { if (P.prompt) hide(); return; }
       trackTab(p);
-      if (P.prompt && P.prompt.sig === p.sig && P.prompt.cur === p.cur && slot()?.querySelector(".perm")) return;   // unchanged — don't redraw
+      const same = (a, b) => a.sig === b.sig && a.cur === b.cur && (a.body || "") === (b.body || "");
+      if (P.prompt && same(P.prompt, p) && slot()?.querySelector(".perm")) return;   // unchanged — don't redraw
       P.prompt = p; P.w = w; P.room = room;
       // typing in the free-answer box → don't redraw under the person's fingers (it comes back after send / blur)
       const box = slot()?.querySelector(".perm-free textarea");

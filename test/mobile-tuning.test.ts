@@ -69,3 +69,19 @@ describe("tuning switches", () => {
     expect(existsSync(p.auto)).toBe(true);
   });
 });
+
+describe("restart-maw", () => {
+  test("needs confirm, answers first, then exits so launchd starts a fresh maw", async () => {
+    const { mount } = await import("../src/mobile/features/tuning");
+    const routes: Record<string, Function> = {}, exits: number[] = [];
+    mount({ get: () => {}, post: (p: string, h: Function) => { routes[p] = h; } }, c => exits.push(c));
+    const set: any = {};
+    expect(routes["/settings/restart-maw"]({ body: {}, set })).toMatchObject({ ok: false });
+    expect(set.status).toBe(400);
+    expect(exits).toEqual([]);
+    expect(routes["/settings/restart-maw"]({ body: { confirm: true }, set: {} })).toMatchObject({ ok: true });
+    expect(exits).toEqual([]);                       // not before the answer is sent
+    await new Promise(r => setTimeout(r, 800));
+    expect(exits).toEqual([0]);
+  });
+});

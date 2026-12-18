@@ -24,7 +24,7 @@ import { herdrRuntime, HerdrError, type HerdrChannel, type HerdrRuntime } from "
 import { execFileSync } from "child_process";
 import { closeSync, realpathSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from "fs";
 import { homedir } from "os";
-import { join, resolve } from "path";
+import { dirname, join, resolve } from "path";
 import { createHash, randomBytes, timingSafeEqual } from "crypto";
 import { listClaudeSessions, type ClaudeSession } from "../core/fleet/claude-sessions";
 import { capture } from "../core/transport/ssh";
@@ -160,7 +160,7 @@ export function readLiveRooms(dir = SESSIONS_DIR): Map<string, LiveRoom> {
       const d = JSON.parse(readFileSync(join(dir, f), "utf-8"));
       const pid = +d.pid;
       if (!d.sessionId || !pid || !alive(pid)) continue;
-      let channel: ReplyChannel | null = tmuxChannel(d.tmux);
+      let channel: ReplyChannel | null = tmuxChannel(d.tmux) ?? tmuxChannelOfPid(pid);
       // Claude's background daemon keeps a pre-warmed spare (kind "bg", status "shell") that inherits the room's env but
       // holds no chat yet — taking it as the room's session showed an empty chat
       if (d.kind === "bg" && d.status === "shell") continue;
@@ -179,6 +179,22 @@ export function readLiveRooms(dir = SESSIONS_DIR): Map<string, LiveRoom> {
     } catch { /* half-written file */ }
   }
   return rooms;
+}
+
+/** Claude builds before ~2.1.28x write no `tmux` field in sessions/<pid>.json — rooms the phone opened run whatever
+ *  `claude` launchd's PATH finds (/opt/homebrew/bin, 2.1.220 on 17 Dec 69) and showed a grey dot + "ยังอ่านประวัติแชทไม่ได้".
+ *  Fall back to tmux itself: the pane whose process is this pid or its parent (shell → claude). */
+let panePids = { at: 0, map: new Map<number, string>() };
+const tmuxPanePids = () => execFileSync("tmux", ["list-panes", "-a", "-F", "#{pane_pid} #{session_name} #{pane_id}"], { encoding: "utf-8", timeout: 3_000 });
+export function tmuxChannelOfPid(pid: number, panes = tmuxPanePids,
+  ppidOf = (p: number) => { try { return +execFileSync("ps", ["-o", "ppid=", "-p", String(p)], { encoding: "utf-8", timeout: 2_000 }).trim(); } catch { return 0; } }): Channel | null {
+  if (panes !== tmuxPanePids || Date.now() - panePids.at > 2_000) {   // injected list (tests) never reuses the real cache
+    const map = new Map<number, string>();
+    try { for (const l of panes().split("\n")) { const [pp, session, pane] = l.trim().split(" "); if (+pp && pane) map.set(+pp, `${session}:${pane}`); } } catch { /* no tmux server */ }
+    panePids = { at: Date.now(), map };
+  }
+  const hit = panePids.map.get(pid) ?? panePids.map.get(ppidOf(pid));
+  return hit ? tmuxChannel(hit) : null;
 }
 
 /** Claude's own status word (busy / idle / waiting…) → ours. */
@@ -328,12 +344,16 @@ export function queuedMessages(raw: string): string[] {
  *   Codex:  "• Working (12s • esc to interrupt)"
  * Finished lines ("✻ Brewed for 35s · done 4:42 PM") have no "…" and are ignored.
  */
-export function agentSpinner(raw: string): { verb: string; detail: string } | null {
+export function agentSpinner(raw: string): { verb: string; detail: string; error?: boolean } | null {
   const lines = raw.replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "").replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").split("\n");
   for (let i = lines.length - 1; i >= Math.max(0, lines.length - 40); i--) {
     const l = lines[i].trim();
     let m = /^[·✢✳✶✻✽*]\s+(\S[^(…]*…)\s*(?:\((.*)\))?\s*$/u.exec(l);
     if (m) return { verb: m[1].trim(), detail: (m[2] ?? "").trim() };
+    // while Claude retries a failed request the spinner line carries the error instead of a verb:
+    //   "✻ Can't reach the API server — check your internet or DNS (retrying in 8s · attempt 3/10)" → error: true
+    m = /^[·✢✳✶✻✽*]\s+(.*(?:API|server|network|internet|DNS|overloaded|rate.?limit|timed? ?out|ENOTFOUND|ECONN|error|failed).*?)\s*(?:\(([^()]*)\))?\s*$/iu.exec(l);
+    if (m && !/\bfor \d+[smh]\b.*\bdone\b/.test(l)) return { verb: m[1].trim(), detail: (m[2] ?? "").trim(), error: true };
     m = /^•\s+(Working|Thinking|Exploring|Running)\b[^(]*\((.*)\)\s*$/.exec(l);
     if (m) return { verb: m[1] + "…", detail: m[2].replace(/\s*•\s*esc to interrupt/, "").trim() };
     // Codex's other live states share "(… • esc to interrupt)": "Reconnecting... waiting for network (7m 52s • esc to interrupt)"
@@ -500,6 +520,7 @@ export async function typeLiteral(ch: ReplyChannel, text: string): Promise<void>
   if (ch.kind === "herdr") throw new HerdrError("guarded_dispatch_required", 409);
   if (ch.kind === "tmux") { await new Tmux().sendKeysLiteral(ch.pane, text); return; }
   await ssAsync(["terminals", "send", "--local", "--workspace", ch.workspaceId, "--terminal", ch.terminalId, "--text", text, "--no-submit"]);
+  ssScreens.delete(ch.workspaceId + "/" + ch.terminalId);
 }
 
 /**
@@ -522,6 +543,7 @@ export async function pressKey(ch: ReplyChannel, label: string): Promise<void> {
   if (ch.kind === "herdr") throw new HerdrError("guarded_dispatch_required", 409);
   if (ch.kind === "tmux") return new Tmux().sendKeys(ch.pane, QUICK_KEYS[label]);
   await ssAsync(["terminals", "send", "--local", "--workspace", ch.workspaceId, "--terminal", ch.terminalId, "--keys", SUPERSET_KEYS[label]]);
+  ssScreens.delete(ch.workspaceId + "/" + ch.terminalId);   // the screen just changed — the next read must not be the copy from before the key
 }
 
 
@@ -704,7 +726,10 @@ export function buildProjects(snapshot: any, rooms: Map<string, LiveRoom>, local
   const openPanes = new Set((local.panes ?? []).map(p => p?.id).filter(Boolean));
   for (const r of tmuxRooms) {
     const pane = (r.channel as Channel).pane, st = fresh(r) ?? statusFromRoom(r.status);
-    byPane.set(pane, { id: pane, title: (r.channel as Channel).label, agent: "claude", status: st === "ended" && openPanes.has(pane) ? "idle" : st, claudeSessionId: r.sessionId });
+    // a session the phone opened ("mm-<folder>") names the room like the pane row below: "<folder> · <window>"
+    const lp = local.panes?.find(p => p.id === pane), label = (r.channel as Channel).label;
+    const title = lp && label.startsWith("mm-") ? `${label.slice(3)} · ${lp.window}` : label;
+    byPane.set(pane, { id: pane, title, agent: "claude", status: st === "ended" && openPanes.has(pane) ? "idle" : st, claudeSessionId: r.sessionId });
   }
   for (const p of local.panes ?? []) if (p?.id && !byPane.has(p.id))
     byPane.set(p.id, { id: p.id, title: String(p.session ?? "").startsWith("mm-") ? `${p.session.slice(3)} · ${p.window}` : p.session, agent: p.agent, status: "idle", claudeSessionId: null });
@@ -739,9 +764,25 @@ export const repoNameFromUrl = (u: string) => (u.replace(/\/+$/, "").split(/[\/:
 /** claude / codex the way a terminal runs them: through Mind via the mind-entry shim (~/.artron/entry/bin, 11 พ.ย. 69) when it is installed, else the
  *  plain name. tmux / launchd PATH has no shim dir, so rooms get the full path. Uninstall the shim → rooms go direct again. */
 export const MIND_ENTRY_DIR = join(homedir(), ".artron", "entry", "bin");
-export function agentBin(agent: "claude" | "codex" | "claude-switch", dir = MIND_ENTRY_DIR): string {
+export function agentBin(agent: "claude" | "codex" | "claude-switch", dir = MIND_ENTRY_DIR, home = homedir()): string {
   const p = join(dir, agent);
-  return existsSync(p) ? p : agent;
+  if (existsSync(p)) return p;
+  return agent === "claude" ? newestClaude(home) ?? agent : agent;
+}
+/** No shim → the newest installed Claude Code, not whichever launchd's PATH finds first: /opt/homebrew/bin/claude was
+ *  2.1.220 while nvm had 2.1.281 (17 Dec 69) — phone-opened rooms ran the old build (no `tmux` in sessions json, older UI). */
+export function newestClaude(home = homedir()): string | null {
+  const roots = ["/opt/homebrew", "/usr/local"].map(r => ({ bin: join(r, "bin", "claude"), lib: join(r, "lib") }));
+  try { for (const v of readdirSync(join(home, ".nvm/versions/node"))) roots.push({ bin: join(home, ".nvm/versions/node", v, "bin", "claude"), lib: join(home, ".nvm/versions/node", v, "lib") }); } catch { /* no nvm */ }
+  const num = (v: string) => v.split(".").map(n => parseInt(n, 10) || 0);
+  let best: { bin: string; v: number[] } | null = null;
+  for (const r of roots) {
+    if (!existsSync(r.bin)) continue;
+    let v: number[];
+    try { v = num(JSON.parse(readFileSync(join(r.lib, "node_modules/@anthropic-ai/claude-code/package.json"), "utf-8")).version); } catch { continue; }
+    if (!best || v.some((n, i) => n !== best!.v[i]) && v.find((n, i) => n !== best!.v[i])! > best.v[v.findIndex((n, i) => n !== best!.v[i])]) best = { bin: r.bin, v };
+  }
+  return best?.bin ?? null;
 }
 
 /** The agent in a fresh pane is ready for a message: Claude's input box (❯ + nbsp) or Codex's (› not a numbered menu),
@@ -756,11 +797,16 @@ export function agentReady(screen: string): boolean {
  *  Mind, MCP auth checks): 11 พ.ย. 69 a room opened through Mind sat empty. Never types blind: if a startup dialog
  *  (folder/hooks trust — "t trust all") is still up after `maxMs`, keys could pick an option, so we leave it to a person. */
 export async function typeWhenReady(ch: ReplyChannel, text: string, maxMs = 45_000,
-  read = (c: ReplyChannel) => readScreen(c, 40), type = typeInto, wait = sleep): Promise<void> {
+  read = (c: ReplyChannel) => readScreen(c, 40), type = typeInto, wait = sleep, menuMaxMs = 15 * 60_000): Promise<void> {
   const start = Date.now();
+  let deadline = start + maxMs;
   await wait(1_500);
-  while (Date.now() - start < maxMs) {
-    if (agentReady(await read(ch).catch(() => ""))) { await wait(700); return type(ch, text); }
+  while (Date.now() < deadline) {
+    const scr = await read(ch).catch(() => "");
+    if (agentReady(scr)) { await wait(700); return type(ch, text); }
+    // a startup menu ("Update now / Skip", folder trust) waits for a person — 45 s dropped the first message when
+    // the Codex update screen was answered later (17 Dec 69) · keep waiting while a menu is up
+    if (/^\s*[❯›] \d+\. /m.test(scr.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ""))) deadline = Math.max(deadline, start + menuMaxMs);
     await wait(1_000);
   }
 }
@@ -772,9 +818,14 @@ export async function openTmuxRoom(dir: string, agent: string, prompt?: string, 
   const sw = agent === "claude-switch" && existsSync(join(MIND_ENTRY_DIR, "claude-switch"));
   const cmd = agent === "claude" ? [bin("claude")] : agent === "codex" ? [bin("codex")] : sw ? [join(MIND_ENTRY_DIR, "claude-switch")] : [];
   let exists = true; try { run(["has-session", "-t", "=" + session]); } catch { exists = false; }
+  // the Mind shim runs the first `claude` on PATH — launchd's PATH starts at /opt/homebrew/bin (an old build) →
+  // put the folder of the newest Claude Code first for this pane (17 Dec 69)
+  // (tmux `-e PATH=` did not reach the pane here — set it on the command itself with /usr/bin/env)
+  const nc = agent === "claude" || sw ? newestClaude() : null;
+  const env = nc ? ["/usr/bin/env", `PATH=${dirname(nc)}:${process.env.PATH ?? "/usr/bin:/bin"}`] : [];
   const pane = (exists
-    ? run(["new-window", "-P", "-F", "#{pane_id}", "-t", "=" + session + ":", "-c", dir, ...cmd])
-    : run(["new-session", "-d", "-P", "-F", "#{pane_id}", "-s", session, "-c", dir, ...cmd])).trim();
+    ? run(["new-window", "-P", "-F", "#{pane_id}", "-t", "=" + session + ":", "-c", dir, ...env, ...cmd])
+    : run(["new-session", "-d", "-P", "-F", "#{pane_id}", "-s", session, "-c", dir, ...env, ...cmd])).trim();
   if (!/^%\d+$/.test(pane)) throw new Error("tmux ไม่คืน pane id");
   if (prompt && cmd.length) void typeWhenReady({ kind: "tmux", pane, label: pane }, prompt).catch(() => { /* window closed */ });
   panesCache.at = 0;
@@ -980,6 +1031,9 @@ export function parseTranscriptLines(st: ParseState, lines: string[]): void {
       if (images.length && !parts.some((b: any) => b.type === "tool_result")) (owner ?? push({ role: "user", ts, text: "" })).images = images;
     } else if (e.type === "assistant" && Array.isArray(c)) {
       for (const b of c) {
+        // "API Error: Can't reach the API server…" is stored as an assistant turn flagged isApiErrorMessage —
+        // show it as a red system row so the phone sees what the Mac sees (17 Dec 69)
+        if (b.type === "text" && e.isApiErrorMessage && String(b.text ?? "").trim()) { push({ role: "system", ts, text: String(b.text).trim(), error: true }); continue; }
         if (b.type === "text" && String(b.text ?? "").trim()) push({ role: "assistant", ts, text: b.text });
         // Claude Code sometimes records a visible reply as a thinking block with plain text (shown on the Mac with
         // an orange marker); hidden/encrypted thinking has empty text and stays hidden

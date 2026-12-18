@@ -1,6 +1,7 @@
 // Feature "tuning" (28 พ.ย. 69) — หน้าตั้งค่า "ปรับจูน AI": สวิตช์เปิด/ปิดของที่จูนเพื่อประหยัดโทเคน 28 พ.ย. 69
 //   GET  /settings/tuning              → { items: [{ key, title, on, value?, note }] }
 //   POST /settings/tuning { key, on, value? }
+//   POST /settings/restart-maw { confirm: true } → ออกจาก process ให้ launchd เปิดใหม่ (17 ธ.ค. 69)
 // แก้ไฟล์ตั้งค่าของ Claude Code / caveman / maw ตรงๆ (สำรองก่อนเขียนครั้งแรกของวัน · มีผลกับห้องที่เปิด/รีสตาร์ทหลังจากนี้):
 //   compact   ~/.claude/settings.json env.CLAUDE_CODE_AUTO_COMPACT_WINDOW (ย่อห้องเมื่อ context ถึง N โทเคน)
 //   index     ~/.claude/settings.json hooks.SessionEnd → knowledge-index.py (สร้างสารบัญ ψ ใหม่ทุกครั้งที่ปิด session)
@@ -85,8 +86,15 @@ export function setTuning(key: string, on: boolean, value: any, p: TuningPaths =
   return { ok: false, error: "ไม่รู้จักค่านี้" };
 }
 
-export function mount(app: any): void {
+export function mount(app: any, exit: (code: number) => void = c => process.exit(c)): void {
   app.get("/settings/tuning", () => ({ ok: true, items: readTuning() }));
+  // ปุ่ม "รีสตาร์ท maw" ในหน้าตั้งค่า (17 ธ.ค. 69 · พี่ Ball สั่ง): ตอบก่อน แล้วออกจาก process — launchd (homebrew.maw · KeepAlive)
+  // เปิดตัวใหม่เองภายในไม่กี่วินาที · ต้องส่ง {confirm:true} (หน้าแอปถามยืนยันก่อน) · ไม่แตะเครื่องอื่น ไม่รีบูตเครื่อง
+  app.post("/settings/restart-maw", ({ body, set }: any) => {
+    if (body?.confirm !== true) { set.status = 400; return { ok: false, error: "ต้องยืนยันก่อนรีสตาร์ท" }; }
+    setTimeout(() => exit(0), 700);
+    return { ok: true, pid: process.pid };
+  });
   app.post("/settings/tuning", ({ body, set }: any) => {
     const r = setTuning(String(body?.key), !!body?.on, body?.value);
     if (!r.ok) set.status = 400;

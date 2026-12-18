@@ -29,6 +29,29 @@
   .st-seg button:first-child { border-left: 0; } .st-seg button.on { background: #22c55e; color: #fff; font-weight: 600; }`;
   if (!document.getElementById("st-style")) { const s = document.createElement("style"); s.id = "st-style"; s.textContent = css; document.head.appendChild(s); }
 
+  // แตะครั้งแรก = ถามยืนยันในแถวเดิม (4 วิ) · แตะซ้ำ = POST แล้วรอ /health กลับมา
+  function restartRow(row) {
+    const label = row.querySelector("b"), note = row.querySelector("small"), orig = [label.textContent, note.textContent];
+    let armed = 0, busy = false;
+    row.onclick = async () => {
+      if (busy) return;
+      if (Date.now() - armed > 4000) { armed = Date.now(); label.textContent = "แตะอีกครั้งเพื่อรีสตาร์ท"; note.textContent = "ภายใน 4 วินาที · ไม่แตะ = ยกเลิก"; setTimeout(() => { if (!busy && Date.now() - armed >= 4000) [label.textContent, note.textContent] = orig; }, 4100); return; }
+      busy = true; label.textContent = "กำลังรีสตาร์ท…"; note.textContent = "รอ maw เปิดใหม่";
+      let pid0 = null;
+      try { pid0 = (await api("/settings/restart-maw", { method: "POST", body: JSON.stringify({ confirm: true }) })).pid; }
+      catch (e) { busy = false; [label.textContent, note.textContent] = orig; toast(e.message || "รีสตาร์ทไม่สำเร็จ"); return; }
+      const t0 = Date.now();
+      await new Promise(r => setTimeout(r, 2500));
+      for (;;) {
+        try { const r = await fetch("/mobile/health", { cache: "no-store", signal: AbortSignal.timeout(2500), headers: { authorization: "Bearer " + ((typeof store !== "undefined" ? store.get("maw-mobile-token") : localStorage.getItem("maw-mobile-token")) || "") } }); if (r.ok) break; } catch {}
+        if (Date.now() - t0 > 60000) { busy = false; label.textContent = "ยังไม่กลับมาใน 60 วินาที"; note.textContent = "ดูบน Mac: bash ~/my-project/maw-js/scripts/maw-service.sh status"; return; }
+        await new Promise(r => setTimeout(r, 1500));
+      }
+      busy = false; label.textContent = `กลับมาแล้ว (${Math.round((Date.now() - t0) / 1000)} วินาที)`; note.textContent = orig[1];
+      toast("maw รีสตาร์ทแล้ว");
+      setTimeout(() => { [label.textContent] = orig; }, 5000);
+    };
+  }
   const fmt = (key, v) => key === "compact" ? `${Math.round(v / 1000)}k` : key === "autoSwitch" ? `${v}%` : String(v);
   let items = null;
   async function drawTuning(card) {
@@ -65,6 +88,7 @@
       el.innerHTML = `<div class="st-wrap"><div class="st-sec"><h3>หน้าจอ</h3><div class="st-card"><div class="st-row wrap"><div class="tx"><b>ขนาดตัวอักษร</b><small>ทั้งหน้า · จำแยกเครื่องนี้</small></div><div class="st-seg" id="st-scale">${seg()}</div></div></div></div>
         <div class="st-sec"><h3>ปรับจูน AI (ประหยัดโทเคน)</h3><div class="st-card" id="st-tune"><div class="st-row"><small>กำลังโหลด…</small></div></div></div>
         <div class="st-sec"><h3>หลังบ้าน</h3><div class="st-card" id="st-back">${backendRows()}</div></div>
+        <div class="st-sec"><h3>ระบบ</h3><div class="st-card"><button class="st-row" id="st-restart"><span class="st-ic">🔄</span><div class="tx"><b>รีสตาร์ท maw</b><small>ใช้หลังอัปเดตโค้ดฝั่ง server · แอปหลุดราว 5–10 วินาทีแล้วต่อเอง · ห้องที่เปิดอยู่ไม่ปิด</small></div><span class="st-go">›</span></button></div></div>
         <div class="st-foot">สวิตช์แก้ไฟล์ตั้งค่าในเครื่อง (สำรองไฟล์เดิมวันละครั้ง) · มีผลกับห้อง Claude ที่เปิดใหม่หรือรีสตาร์ท</div></div>`;
       el.querySelector("#st-scale").onclick = e => {
         const v = +e.target.closest("[data-scale]")?.dataset.scale; if (!v) return;
@@ -72,6 +96,7 @@
         applyScale(v); e.currentTarget.innerHTML = seg();
       };
       drawTuning(el.querySelector("#st-tune"));
+      restartRow(el.querySelector("#st-restart"));
       el.querySelector("#st-back").onclick = e => {
         const b = e.target.closest("[data-page],[data-mcp]"); if (!b) return;
         if (b.dataset.mcp !== undefined) return mawExt.openMcp();
